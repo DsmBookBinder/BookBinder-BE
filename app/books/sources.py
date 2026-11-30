@@ -1,6 +1,5 @@
 """Pick the book provider and library catalogue from the environment."""
 import os
-from app.books.fixture import FixtureProvider, fixture_catalog
 
 
 def _choice(name):
@@ -9,12 +8,7 @@ def _choice(name):
 
 
 def configure_sources(app):
-    """Load configured sources. The fixture stays restricted to debug mode."""
-    demo_assumption = os.getenv('BOOKBINDER_DEMO_ASSUME_UNOWNED', '').strip().lower() in ('1', 'true')
-    if demo_assumption and not app.debug:
-        raise RuntimeError('BOOKBINDER_DEMO_ASSUME_UNOWNED is available only in the local development mode')
-    app.config['DEMO_ASSUME_UNOWNED'] = demo_assumption
-    for key, factory in (('BOOK_PROVIDER', FixtureProvider), ('LIBRARY_CATALOG', fixture_catalog)):
+    for key in ('BOOK_PROVIDER', 'LIBRARY_CATALOG'):
         if app.config.get(key) is not None:
             continue
         choice = _choice(key)
@@ -35,12 +29,5 @@ def configure_sources(app):
                 app.config[key] = load_dls(path)
             except (OSError, ValueError) as exc:
                 raise RuntimeError(f'DLS 소장 자료를 읽을 수 없어요. {exc.strerror if isinstance(exc, OSError) else exc}') from None
-        elif choice == 'fixture':
-            if app.debug:
-                app.config[key] = factory()
-                app.logger.warning('%s=fixture: development sample data is active (not a real source)', key)
-            else:
-                app.config[key] = None
-                app.logger.error('%s=fixture is refused outside debug mode; source stays unavailable', key)
         else:
             raise RuntimeError(f'Unsupported source for {key}')

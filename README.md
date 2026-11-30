@@ -4,7 +4,7 @@
 학생이 도서를 검색·신청하고, 사서가 신청 도서를 처리(승인·반려·구매완료)·예산 집계하는 API를 제공합니다.
 프론트엔드: [BookBinder-FE](https://github.com/DsmBookBinder/BookBinder-FE) (FE 동작이 기능 명세이며, 충돌하면 BE를 FE에 맞춥니다.)
 
-> 실제 서비스 배포 준비가 된 상태는 아닙니다. 외부 도서 공급자와 DLS 소장 파일은 아직 연결되어 있지 않습니다.
+전체 도서는 Kakao 책 검색 API로 조회하고, 교내 소장 도서는 학교에서 반출한 DLS 목록으로 조회합니다.
 
 ## 주요 기능
 
@@ -16,7 +16,7 @@
 ## 계약 요약
 
 - JSON 키는 camelCase, 상태(`pending|approved|rejected|purchased`)와 역할(`student|librarian`)은 소문자, 시간은 UTC epoch 밀리초, 모든 id는 문자열
-- 도서 id는 정규화된 ISBN-13. **처리 상태는 도서 단위**(`requested_books.status`)로, 한 책을 신청한 모든 학생에게 함께 적용되고 알림이 갑니다.
+- 신청 도서 id는 정규화된 ISBN-13이며, ISBN 없는 교내 자료는 조회용 DLS 식별자를 사용합니다. **처리 상태는 도서 단위**(`requested_books.status`)로, 한 책을 신청한 모든 학생에게 함께 적용되고 알림이 갑니다.
 - 반려된 책은 누구도 다시 신청할 수 없고, 구매완료된 책은 교내 소장으로 취급합니다.
 - 오류 형식: `{"error": {"code", "message", "fields"?}}`
 - 날짜 경계(기간 필터, 학기, 이번 주, 월별)는 Asia/Seoul 기준
@@ -27,7 +27,7 @@
 
 | 영역 | 엔드포인트 |
 |---|---|
-| 인증 | `GET /api/auth/csrf`, `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout` |
+| 인증 | `GET /api/auth/csrf`, `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/admin/login`, `POST /api/auth/logout` |
 | 내 정보 | `GET·PATCH /api/me`, `PATCH /api/me/password` |
 | 도서 | `GET /api/books`, `GET /api/books/popular`, `GET /api/books/{bookId}` |
 | 학생 신청 | `POST /api/requests`, `GET /api/me/requests`, `DELETE /api/me/requests/{id}` |
@@ -50,7 +50,7 @@
 app/
   __init__.py      앱 팩토리 (create_app)
   auth/            회원·세션·CSRF, 사서 계정 CLI
-  books/           도서 검색·상세, 공급자·소장 목록, 개발용 fixture
+  books/           도서 검색·상세, Kakao 공급자·DLS 소장 목록
   requests/        학생 신청·취소·알림
   admin/           사서 목록·상태 변경·예산·엑셀·처리 현황
   cors.py          설정된 출처만 허용하는 CORS
@@ -82,7 +82,8 @@ pip install -r requirements.txt
 | `DB_HOST` `DB_PORT` `DB_USER` `DB_PASSWORD` `DB_NAME` | MySQL 접속 정보 |
 | `SESSION_COOKIE_SECURE` | HTTPS 운영 환경에서 `true` |
 | `CORS_ORIGINS` | FE 출처(쉼표 구분, 정확히 일치만 허용, `*` 불가). 비우면 CORS 헤더를 붙이지 않음 |
-| `BOOK_PROVIDER` `LIBRARY_CATALOG` | `none`(기본, 503) 또는 `fixture`(개발 전용) |
+| `BOOK_PROVIDER` `KAKAO_REST_API_KEY` | 전체 도서 검색에 `BOOK_PROVIDER=kakao`와 서버용 Kakao REST API 키 설정 |
+| `LIBRARY_CATALOG` `DLS_CATALOG_XLSX` | 교내 소장 목록에 `LIBRARY_CATALOG=dls`와 비공개 XLSX 절대 경로 설정 |
 
 ### 3. DB 준비
 
@@ -95,8 +96,8 @@ pip install -r requirements.txt
 ### 4. 실행
 
 ```bash
-# 개발 서버 (fixture 공급자는 FLASK_DEBUG=1 에서만 켜집니다)
-FLASK_DEBUG=1 BOOK_PROVIDER=fixture LIBRARY_CATALOG=fixture flask --app app:create_app run
+# .env에 실제 Kakao와 DLS 설정을 입력한 뒤 로컬에서 실행
+flask --app app:create_app run --host 127.0.0.1
 ```
 
 상태 확인: `GET http://localhost:5000/api/health`
@@ -106,7 +107,7 @@ FLASK_DEBUG=1 BOOK_PROVIDER=fixture LIBRARY_CATALOG=fixture flask --app app:crea
 사서는 공개 가입이 없으며 운영자가 CLI로 발급합니다.
 
 ```bash
-flask --app app:create_app auth create-librarian <아이디> --name <이름>
+flask --app app:create_app auth create-admin <아이디> --name <이름>
 ```
 
 ## 테스트
@@ -117,16 +118,13 @@ python -m unittest discover -s tests -v
 
 테스트는 SQLite(외래 키 활성)와 fixture 공급자를 사용합니다. 실제 MySQL의 DDL·잠금·`ON DELETE SET NULL` 동작은 대신 검증하지 못합니다.
 
-## 개발용 fixture 공급자
+## 운영 배포 확인 사항
 
-FE 샘플 도서 24권(`app/books/fixture_data/books.json`)을 도서 공급자·교내 소장 목록으로 사용합니다.
-`FLASK_DEBUG=1`일 때만 켜지며, 운영 설정에서는 거부되고 해당 기능은 503을 반환합니다.
-
-## 알려진 제한
-
-- 실제 외부 도서 공급자와 DLS 소장 파일 반입은 미구현(접근 정보 없음)
-- 운영 배포 주소가 FE와 다른 사이트이면 쿠키(`SameSite=None; Secure`)와 CORS 출처 재검토 필요
-- 한국어 가나다순 정렬이 영문·숫자가 섞인 제목에서 브라우저 `localeCompare('ko')`와 다를 수 있음
+- MySQL 운영 DB를 별도로 준비하고 마이그레이션을 순서대로 적용합니다. 앱에는 운영 DB 전용 계정을 설정합니다.
+- Flask 앱 팩토리 `app:create_app()`를 운영 WSGI 서버에서 실행합니다. HTTPS 주소 하나에서 프론트 정적 빌드를 제공하고 `/api/` 요청은 백엔드로 전달합니다. `SESSION_COOKIE_SECURE=true`로 설정하고 `CORS_ORIGINS`는 비웁니다.
+- DLS 원본과 서버 비밀값은 접근이 제한된 서버 경로에 저장합니다. 새 목록은 기동 전에 검증하고, 교체 후 재시작합니다. 운영 DB 백업과 복원에 사용할 접근 권한과 담당자를 확인합니다.
+- 공개 전에 학교의 학생 가입 기준을 적용하고 로그인 시도 제한을 설정합니다. 현재 학생 공개 가입은 입력 형식과 로그인 아이디 중복을 검사합니다.
+- 운영 주소에서 학생 가입·신청, 관리자 처리, 학생 알림, 발주 엑셀을 확인합니다.
 
 ## 관련 문서
 

@@ -8,7 +8,7 @@ from sqlalchemy.engine import Engine
 from app.admin.routes import admin_api
 from app.auth.models import User
 from app.auth.routes import COOKIE, api as auth_api, new_session, resolve_session
-from app.books.fixture import FixtureProvider, fixture_catalog
+from tests.book_fixture import FixtureProvider, fixture_catalog
 from app.books.models import BookRequest, RequestedBook
 from app.books.routes import books_api
 from app.cors import init_cors

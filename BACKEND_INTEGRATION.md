@@ -30,7 +30,7 @@ BookBinder-FE(`main` d87ce56 + `fix/2-student-registration`의 학생 전용 가
 
 ## 도서 데이터 연결
 
-`BOOK_PROVIDER=kakao`와 `KAKAO_REST_API_KEY`를 서버 환경에 설정한다. 공급자 설정이 없고 키가 있으면 Kakao를 사용하고, 명시적으로 `BOOK_PROVIDER=none`을 설정하면 끈다. Kakao 응답의 `price`(정가)를 사용한다. **fixture는 개발 전용**(FE 샘플 24권)이며 `FLASK_DEBUG=1`에서만 동작한다.
+`BOOK_PROVIDER=kakao`와 `KAKAO_REST_API_KEY`를 서버 환경에 설정한다. 공급자 설정이 없고 키가 있으면 Kakao를 사용하고, 명시적으로 `BOOK_PROVIDER=none`을 설정하면 끈다. Kakao 응답의 `price`(정가)를 사용한다.
 
 ### DLS 반입
 
@@ -38,13 +38,11 @@ BookBinder-FE(`main` d87ce56 + `fix/2-student-registration`의 학생 전용 가
 2. `LIBRARY_CATALOG=dls`와 `DLS_CATALOG_XLSX` 절대 경로를 설정하고 앱을 시작한다. 시작할 때마다 `리스트 반출` 시트를 전부 검증해 메모리에 읽는다. 파일이 비어 있거나 열 구조 또는 값이 잘못된 경우 시작 실패로 표시한다. 기존 앱이 실행 중이면 새 파일을 먼저 별도 프로세스에서 검증하고 파일 교체 후 프로세스를 재시작한다.
 3. 로그인한 계정에서 `GET /api/books?scope=owned&q=어린왕자`로 검색하고 응답의 `id`로 상세를 조회한다. 등록번호 원문은 응답에 넣지 않는다. 같은 등록번호·제목·저자·출판사·출판년도의 반복 행만 하나로 합친다. DLS 자료상태는 반출 당시 값이다.
 
-받은 파일에는 ISBN 열이 없다. 지원하는 ISBN 포함 파일은 같은 시트/필수 열에 `ISBN` 열을 추가한 형식이다. 소장 목록에 미식별 자료가 있으면 목록과 일치하지 않는 외부 ISBN의 소장 여부는 `UNKNOWN`이다. 이런 책의 신청은 503으로 막는다. 프론트는 상세·검색에서 `ownership: UNKNOWN`이면 신청 버튼을 비활성화하고 소장 여부 미확인 안내를 표시해야 한다.
-
-로컬 시연 서버는 개발 모드에서 `BOOKBINDER_DEMO_ASSUME_UNOWNED=true`를 설정할 수 있다. 별도 시연 DB를 사용한다. 이때 DLS 조회는 실제 자료를 그대로 보여주고, 카카오에서 조회한 유효 ISBN의 소장 여부가 미확인일 때만 신청을 허용한다. 확인된 교내 소장 도서와 구매완료 도서는 기존대로 신청할 수 없다. `/api/me`의 `X-BookBinder-Data: demo` 헤더로 화면에 시연 모드를 알린다.
+DLS 파일의 `ISBN` 열은 선택이다. 유효한 ISBN이 없는 자료도 교내 검색에 포함된다. 현재 소장 목록에 ISBN 없는 자료가 있으면 등록되지 않은 외부 ISBN의 소장 여부는 `UNKNOWN`이다. 신청 제한이 없는 책이면 학생은 신청할 수 있고, 관리자 목록의 `book.ownership`에 `UNKNOWN`이 표시된다. 관리자 화면은 해당 행을 강조하여 처리 전에 교내 소장 여부를 별도로 확인하도록 안내한다. 현재 목록을 기준으로 매번 판정하므로 ISBN이 보완되거나 도서가 구매완료되면 표시가 갱신된다.
 
 - `app.config['BOOK_PROVIDER']`: `search(query, page, page_size)` → `{items: [...]}`, `get(isbn)`. 항목은 `isbn, title, author, publisher, price, cover_url, pub_date(YYYY-MM-DD), description`.
 - `app.config['LIBRARY_CATALOG']`: `ownership(isbn)`(`OWNED|NOT_OWNED|UNKNOWN`)와 `books()`(소장 목록 전체). `CatalogSnapshot`이 둘 다 제공한다.
-- 소장 확인 불가(UNKNOWN/미설정)는 신청을 막는다(fail closed).
+- 소장 목록이 미설정이거나 연동 오류가 있으면 신규 신청에 `503 LIBRARY_CATALOG_UNAVAILABLE`를 반환한다. 확인된 소장 도서와 구매완료 도서는 신청할 수 없다.
 - 전체 도서의 범위: 공급자 검색 결과(검색어가 있을 때) + 교내 소장 목록 + 이미 신청된 책.
 
 ### 학교 발주 양식

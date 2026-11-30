@@ -55,7 +55,10 @@ def load_rows():
 
 def row_out(row):
     book = row['book']
-    return {'book': book_out(book_service.row_meta(book), book_service.is_owned(book.isbn, book.status)), 'review': review_out(book),
+    ownership = book_service.ownership(book.isbn, book.status)
+    item = book_out(book_service.row_meta(book), ownership == 'OWNED')
+    item['ownership'] = ownership or 'UNKNOWN'
+    return {'book': item, 'review': review_out(book),
             'requests': [request_out(r) for r in row['requests']], 'requesters': [requester_out(u) for u in row['requesters']],
             'latestAt': ms(row['latest']), 'firstAt': ms(row['first'])}
 

@@ -1,7 +1,4 @@
-"""DEVELOPMENT-ONLY fixture provider/catalogue built from the FE sample books.
-
-Never enabled outside debug mode (see app.books.sources). Not a real data source.
-"""
+"""Book data for automated tests."""
 import json
 from datetime import datetime, timezone
 from pathlib import Path

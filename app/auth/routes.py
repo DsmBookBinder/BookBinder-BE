@@ -218,8 +218,6 @@ def me():
         db.session.commit()
     response = make_response(user_out(g.current_user))
     response.headers['Cache-Control'] = 'no-store'
-    if current_app.config.get('DEMO_ASSUME_UNOWNED'):
-        response.headers['X-BookBinder-Data'] = 'demo'
     return response
 
 

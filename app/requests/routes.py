@@ -53,7 +53,7 @@ def catalog_unavailable():
 
 
 def create_once(isbn, uid):
-    # FE requestBook order: owned -> already requested -> rejected. Catalogue "unknown" blocks last (fail closed).
+    # Preserve owned, duplicate and rejected checks before checking catalogue availability.
     row = db.session.execute(select(RequestedBook).where(RequestedBook.isbn == isbn).with_for_update()).scalar_one_or_none()
     ownership = service.ownership(isbn, row.status if row is not None else None)
     if ownership == 'OWNED':
@@ -62,7 +62,7 @@ def create_once(isbn, uid):
         raise Rejected(error('DUPLICATE_REQUEST', '이미 신청한 도서예요.', 409))
     if row is not None and row.status == 'rejected':
         raise Rejected(error('REJECTED_BOOK', '반려된 도서는 다시 신청할 수 없어요.', 409))
-    if ownership != 'NOT_OWNED':
+    if ownership is None:
         raise Rejected(catalog_unavailable())
     if row is None:
         provider = current_app.config.get('BOOK_PROVIDER')

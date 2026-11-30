@@ -2,7 +2,7 @@ import os
 import unittest
 from datetime import datetime
 from unittest.mock import patch
-from app.books.fixture import FixtureProvider, fixture_catalog, load_rows
+from tests.book_fixture import FixtureProvider, fixture_catalog, load_rows
 from app.books.providers import ProviderError, ProviderTimeout
 from tests.helpers import AppCase, CONVENIENCE, MODEUN, PAINT, SOSEON
 
@@ -142,25 +142,16 @@ class BookRouteTests(AppCase):
         self.assertEqual(self.call('s1', 'get', f'/api/books/{SOSEON}').status_code, 503)
         self.assertEqual(self.call('s1', 'get', f'/api/books/{PAINT}').status_code, 200)  # catalogue still answers
 
-    def test_fixture_refused_outside_debug(self):
+    def test_invalid_source_is_refused(self):
         from flask import Flask
         from app.books.sources import configure_sources
-        app = Flask(__name__)
-        app.debug = False
-        # Environment changes live only inside this block and are restored even if an assertion fails.
-        with patch.dict(os.environ, {'BOOK_PROVIDER': 'fixture', 'LIBRARY_CATALOG': 'fixture'}):
-            configure_sources(app)
-            self.assertIsNone(app.config['BOOK_PROVIDER'])
-            self.assertIsNone(app.config['LIBRARY_CATALOG'])
-            app.debug = True
-            app.config.update(BOOK_PROVIDER=None, LIBRARY_CATALOG=None)
-            configure_sources(app)
-            self.assertIsNotNone(app.config['BOOK_PROVIDER'])
-            with patch.dict(os.environ, {'BOOK_PROVIDER': 'dls'}):
-                app.config['BOOK_PROVIDER'] = None
-                with self.assertRaises(RuntimeError):
-                    configure_sources(app)
-
+        for name, provider, catalog in (('BOOK_PROVIDER', 'fixture', 'none'),
+                                        ('LIBRARY_CATALOG', 'none', 'fixture'),
+                                        ('BOOK_PROVIDER', 'dls', 'none')):
+            with self.subTest(source=name, provider=provider, catalog=catalog):
+                with patch.dict(os.environ, {'BOOK_PROVIDER': provider, 'LIBRARY_CATALOG': catalog}):
+                    with self.assertRaisesRegex(RuntimeError, f'Unsupported source for {name}'):
+                        configure_sources(Flask(__name__))
 
     def test_detail_falls_back_to_the_catalogue_when_the_provider_fails(self):
         class Failing:

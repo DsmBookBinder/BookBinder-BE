@@ -57,18 +57,17 @@ def source_meta(item, *, catalogue=False):
 
 
 def ownership(isbn, status=None):
+    """Return the catalogue verdict, or None when the catalogue cannot answer."""
     if status == 'purchased':
         return 'OWNED'
     catalog = current_app.config.get('LIBRARY_CATALOG')
     if catalog is None:
-        return 'UNKNOWN'
+        return None
     try:
-        result = catalog.ownership(isbn)
+        verdict = catalog.ownership(isbn)
     except (*SOURCE_ERRORS, ValueError):
-        return 'UNKNOWN'
-    if result == 'UNKNOWN' and current_app.config.get('DEMO_ASSUME_UNOWNED'):
-        return 'NOT_OWNED'
-    return result
+        return None
+    return verdict if verdict in ('OWNED', 'NOT_OWNED', 'UNKNOWN') else None
 
 
 def is_owned(isbn, status=None):
@@ -156,15 +155,14 @@ def candidates(query, scope):
     return merged
 
 
-def request_state(owned, mine, status):
-    """FE requestStateFor order: owned, requested, rejected, available."""
-    if owned:
+def request_state(ownership, mine, status):
+    if ownership == 'OWNED':
         return 'owned'
     if mine:
         return 'requested'
     if status == 'rejected':
         return 'rejected'
-    return 'available'
+    return 'unknown' if ownership is None else 'available'
 
 
 def search(user_id, query, scope, sort, page, size):
@@ -198,9 +196,9 @@ def search(user_id, query, scope, sort, page, size):
     for meta, row, book_ownership, _score, count in entries[(page - 1) * size:page * size]:
         owned = book_ownership == 'OWNED'
         item = book_out(meta, owned)
-        item['ownership'] = book_ownership
+        item['ownership'] = book_ownership or 'UNKNOWN'
         item['requestCount'] = count
-        item['requestState'] = request_state(owned, meta['isbn'] in mine, row.status if row else None)
+        item['requestState'] = request_state(book_ownership, meta['isbn'] in mine, row.status if row else None)
         items.append(item)
     return {'items': items, 'page': page, 'pageSize': size, 'total': total}
 
@@ -236,9 +234,9 @@ def detail(user_id, isbn):
     book_ownership = ownership(isbn, row.status if row else None)
     owned = book_ownership == 'OWNED'
     data = book_out(meta, owned)
-    data['ownership'] = book_ownership
+    data['ownership'] = book_ownership or 'UNKNOWN'
     data['requestCount'] = count
-    data['requestState'] = request_state(owned, mine, row.status if row else None)
+    data['requestState'] = request_state(book_ownership, mine, row.status if row else None)
     review = None
     if row is not None and count > 0:
         review = {'status': row.status}

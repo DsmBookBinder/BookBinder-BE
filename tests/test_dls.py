@@ -40,29 +40,26 @@ class ClientDataTests(AppCase):
         external = self.call('s1', 'get', f'/api/books/{SOSEON}').get_json()
         self.assertEqual(external['ownership'], 'UNKNOWN')
         response = self.call('s1', 'post', '/api/requests', json={'bookId': SOSEON})
-        self.assertEqual((response.status_code, response.get_json()['error']['code']), (503, 'LIBRARY_CATALOG_UNAVAILABLE'))
+        self.assertEqual(external['requestState'], 'available')
+        self.assertEqual(response.status_code, 201)
 
     def test_catalogue_with_isbn_blocks_owned_and_allows_verified_unowned(self):
         self.make_catalogue([('TEST', '도서', None, '출판사', 2024, SOSEON)], (*REQUIRED, 'ISBN'))
         self.assertEqual(self.call('s1', 'post', '/api/requests', json={'bookId': SOSEON}).status_code, 409)
         self.assertEqual(self.call('s1', 'post', '/api/requests', json={'bookId': CONVENIENCE}).status_code, 201)
 
-    def test_demo_admits_unknown_isbn_and_sends_it_through_admin_review(self):
+    def test_unknown_isbn_is_flagged_for_admin_review(self):
         rows = [('LOCAL', 'ISBN 없는 소장 도서', None, '출판사', 2024, None),
                 ('KNOWN', '확인된 소장 도서', None, '출판사', 2024, CONVENIENCE)]
         self.make_catalogue(rows, (*REQUIRED, 'ISBN'))
-        with patch.dict('os.environ', {'BOOKBINDER_DEMO_ASSUME_UNOWNED': 'true'}):
-            with self.assertRaises(RuntimeError):
-                configure_sources(self.app)
-            self.app.debug = True
-            configure_sources(self.app)
-            self.app.debug = False
-        self.assertEqual(self.call('s1', 'get', '/api/me').headers['X-BookBinder-Data'], 'demo')
-        self.assertEqual(self.call('s1', 'get', f'/api/books/{SOSEON}').get_json()['ownership'], 'NOT_OWNED')
+        result = self.call('s1', 'get', '/api/books', query_string={'scope': 'all', 'q': SOSEON}).get_json()
+        self.assertEqual([(item['ownership'], item['requestState']) for item in result['items']], [('UNKNOWN', 'available')])
         self.assertEqual(self.call('s1', 'post', '/api/requests', json={'bookId': CONVENIENCE}).status_code, 409)
         self.assertEqual(self.call('s1', 'post', '/api/requests', json={'bookId': SOSEON}).status_code, 201)
         items = self.call('lib', 'get', '/api/admin/books').get_json()['items']
-        self.assertEqual((items[0]['book']['id'], items[0]['review']['status']), (SOSEON, 'pending'))
+        self.assertEqual((items[0]['book']['id'], items[0]['book']['ownership'], items[0]['review']['status']),
+                         (SOSEON, 'UNKNOWN', 'pending'))
+        self.assertEqual(self.call('s1', 'get', f'/api/books/{SOSEON}').get_json()['requestState'], 'requested')
         self.set_status(SOSEON, 'approved')
         self.assertEqual(self.call('s1', 'get', '/api/me/notifications').get_json()['items'][0]['status'], 'approved')
 

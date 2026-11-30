@@ -159,7 +159,7 @@ paths:
         '201': {description: 신청됨, content: {application/json: {schema: {type: object, properties: {request: {$ref: '#/components/schemas/BookRequest'}, review: {$ref: '#/components/schemas/Review'}}}}}}
         '409': {description: 'OWNED_BOOK / DUPLICATE_REQUEST / REJECTED_BOOK(다른 학생의 신청이 반려된 책 포함)', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         '429': {description: BOOK_PROVIDER_RATE_LIMITED — 공급자 요청 제한, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
-        '503': {description: 공급자 또는 소장 목록 확인 불가(LIBRARY_CATALOG_UNAVAILABLE 포함), content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '503': {description: 공급자 또는 소장 목록 연동을 사용할 수 없음(LIBRARY_CATALOG_UNAVAILABLE 포함), content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   /api/me/requests:
     get:
       summary: 내 신청 목록(전체, createdAt 내림차순). status·reason은 도서 상태
@@ -386,8 +386,8 @@ components:
         - type: object
           properties:
             requestCount: {type: integer}
-            requestState: {type: string, enum: [owned, requested, rejected, available]}
-            ownership: {type: string, enum: [OWNED, NOT_OWNED, UNKNOWN], description: 'UNKNOWN이면 requestState가 available이어도 신규 신청 불가'}
+            requestState: {type: string, enum: [owned, requested, rejected, available, unknown]}
+            ownership: {type: string, enum: [OWNED, NOT_OWNED, UNKNOWN], description: '정상 목록에서 ISBN 대조가 불완전하면 UNKNOWN과 available을 반환할 수 있다. 목록 연동이 불가능하면 신규 신청 상태는 unknown이다.'}
     BookRequest:
       type: object
       properties:
@@ -421,7 +421,13 @@ components:
     BookRow:
       type: object
       properties:
-        book: {$ref: '#/components/schemas/Book'}
+        book:
+          allOf:
+            - $ref: '#/components/schemas/Book'
+            - type: object
+              required: [ownership]
+              properties:
+                ownership: {type: string, enum: [OWNED, NOT_OWNED, UNKNOWN], description: 조회 시점의 교내 소장 여부}
         review: {$ref: '#/components/schemas/Review'}
         requests: {type: array, items: {$ref: '#/components/schemas/BookRequest'}, description: 최근 신청순}
         requesters: {type: array, items: {$ref: '#/components/schemas/Requester'}, description: requests와 같은 순서}

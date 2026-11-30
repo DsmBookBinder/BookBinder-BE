@@ -40,12 +40,15 @@ class RequestTests(AppCase):
         self.assertEqual(self.error(client.post('/api/requests', json={'bookId': SOSEON}), 403, 'CSRF_FAILED'), '요청을 확인할 수 없어요. 새로고침 후 다시 시도해 주세요.')
         self.assertEqual(self.error(self.call('lib', 'get', '/api/me/requests'), 403, 'FORBIDDEN'), '학생 계정으로 로그인해야 신청할 수 있어요.')
 
-    def test_owned_by_catalogue_and_unknown_catalogue_fail_closed(self):
+    def test_owned_by_catalogue_and_unavailable_catalogue_fail_closed(self):
         self.assertEqual(self.error(self.request_book('s1', PAINT), 409, 'OWNED_BOOK'), '이미 교내에 소장 중인 도서예요.')
         self.assertEqual(db.session.query(RequestedBook).count(), 0)
-        class Unknown:
-            def ownership(self, isbn): return 'UNKNOWN'
-        self.app.config['LIBRARY_CATALOG'] = Unknown()
+        class Offline:
+            def ownership(self, isbn):
+                from app.books.providers import ProviderUnavailable
+                raise ProviderUnavailable()
+        self.app.config['LIBRARY_CATALOG'] = Offline()
+        self.assertEqual(self.call('s1', 'get', f'/api/books/{SOSEON}').get_json()['requestState'], 'unknown')
         self.assertEqual(self.error(self.request_book('s1'), 503, 'LIBRARY_CATALOG_UNAVAILABLE'), '소장 여부를 확인할 수 없어 지금은 신청할 수 없어요.')
         self.app.config['LIBRARY_CATALOG'] = None
         self.assertEqual(self.request_book('s1').status_code, 503)
